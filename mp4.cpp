@@ -46,6 +46,8 @@ extern "C" {
 #include "libavcodec/avcodec.h"
 #include "libavformat/avformat.h"
 #include "libavutil/log.h"
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
 }  // extern "C"
 
 #include "mp4.h"
@@ -220,8 +222,6 @@ void Mp4::open(string filename) {
 
 	{  // Setup AV library.
 		AvLog useAvLog();
-		// Register all formats and codecs.
-		av_register_all();
 		// Open video file.
 #ifdef OLD_AVFORMAT_API
 		int error = av_open_input_file(&context, filename.c_str(), NULL, 0, NULL);
@@ -240,7 +240,8 @@ void Mp4::open(string filename) {
 			throw string("Could not find stream info");
 	}  // {
 
-	parseTracks();
+	if(!parseTracks())
+		throw string("Failed parsing track metadata");
 }
 
 void Mp4::close() {
@@ -248,6 +249,11 @@ void Mp4::close() {
 	root      = NULL;   // Invalidate Mp4 data.
 	timescale = 0;
 	duration  = 0;
+	for(unsigned int i = 0; i < tracks.size(); ++i) {
+		Track &track = tracks[i];
+		if(track.codec.context)
+			avcodec_free_context(&track.codec.context);
+	}
 	tracks.clear();     // Must clear tracks before closing context.
 	if(context) {
 		AvLog useAvLog(AV_LOG_ERROR);
@@ -837,14 +843,39 @@ bool Mp4::parseTracks() {
 	BufferedAtom *mdat = bufferedMdat(_mdat);
 
 	vector<Atom *> traks = root->atomsByName("trak");
+	if(context->nb_streams < traks.size()) {
+		delete mdat;
+		Log::error << "Stream metadata is incomplete.\n";
+		return false;
+	}
 	for(unsigned int i = 0; i < traks.size(); ++i) {
 		Track track;
-		track.codec.context = context->streams[i]->codec;
-		track.parse(traks[i]);
-		track.codec.stats.init(track, mdat);
+		AVStream *st = context->streams[i];
+		AVCodecContext *dec_ctx = avcodec_alloc_context3(NULL);
+		if(!dec_ctx) {
+			delete mdat;
+			Log::error << "Could not allocate codec context for stream " << i << ".\n";
+			return false;
+		}
+		if(avcodec_parameters_to_context(dec_ctx, st->codecpar) < 0) {
+			avcodec_free_context(&dec_ctx);
+			delete mdat;
+			Log::error << "Could not copy codec parameters for stream " << i << ".\n";
+			return false;
+		}
+		track.codec.context = dec_ctx;
+		try {
+			track.parse(traks[i]);
+			track.codec.stats.init(track, mdat);
+		} catch(...) {
+			avcodec_free_context(&dec_ctx);
+			delete mdat;
+			throw;
+		}
 
 		tracks.push_back(track);
 	}
+	delete mdat;
 	return true;
 }
 
