@@ -22,6 +22,7 @@
 #include <vector>
 #include <string>
 #include <iostream>
+#include <cassert>
 
 
 #include "track.h"
@@ -139,7 +140,7 @@ bool Track::parse(Atom *t) {
 	if(!codec.context)
 		throw string("No codec context.");
 	{
-		AvLog useAvLog();
+		AvLog useAvLog;
 		codec.codec = avcodec_find_decoder(codec.context->codec_id);
 		if(!codec.codec) {
 			Log::info <<  "No codec found for track of type: " << type << "\n";
@@ -147,7 +148,7 @@ bool Track::parse(Atom *t) {
 		}
 		if(avcodec_open2(codec.context, codec.codec, NULL) < 0) {
 			throw string("Could not open codec: ")
-					+ ((codec.context->codec && codec.context->codec->name)? codec.context->codec->name : "???");
+					+ ((codec.codec && codec.codec->name) ? codec.codec->name : "???");
 		}
 	}
 

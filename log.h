@@ -23,7 +23,7 @@ public:
 	typedef CoutType& (*StandardEndLine)(CoutType&);
 	Logger& operator<<(StandardEndLine manip) {
 		if(level <= Logger::log_level)
-			std::cout << std::endl;
+			std::cout << manip;
 		return *this;
 	}
 

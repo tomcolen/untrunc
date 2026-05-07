@@ -3,6 +3,21 @@
 
 #include "avlog.h"
 
+#include <cassert>
+
+#if defined(__has_include)
+# if __has_include(<libavcodec/h264dec.h>)
+#  include <libavcodec/h264dec.h>
+#  define HAVE_PRIVATE_H264_API 1
+# elif __has_include(<h264dec.h>)
+#  include <h264dec.h>
+#  define HAVE_PRIVATE_H264_API 1
+# endif
+#endif
+#ifndef HAVE_PRIVATE_H264_API
+# define HAVE_PRIVATE_H264_API 0
+#endif
+
 using namespace std;
 
 
@@ -22,6 +37,7 @@ public:
 		  log2_max_poc_lsb(0)
 	{ }
 
+#if HAVE_PRIVATE_H264_API
 	H264sps(const SPS &avsps)
 		: log2_max_frame_num(avsps.log2_max_frame_num),
 		  frame_mbs_only_flag(bool(avsps.frame_mbs_only_flag)),
@@ -30,6 +46,7 @@ public:
 	{ }
 
 	H264sps &operator=(const SPS &avsps) { return *this = H264sps(avsps); }
+#endif
 
 	void parseSPS(const uint8_t *data, int size);
 };
@@ -448,6 +465,8 @@ Match Codec::avc1Match(const unsigned char *start, int maxlength) {
 	if(!context)
 		return match;
 
+	H264sps sps;
+#if HAVE_PRIVATE_H264_API
 	// XXX: Horrible Hack: Referencing unstable, internal data structures. XXX
 	H264Context *h    = static_cast<H264Context*>(context->priv_data); //context->codec->
 	const SPS   *hsps = NULL;
@@ -462,7 +481,11 @@ Match Codec::avc1Match(const unsigned char *start, int maxlength) {
 		Log::debug << "Could not retrieve SPS.\n";
 		return match;
 	}
-	H264sps sps(*hsps);
+	sps = H264sps(*hsps);
+#else
+	if(context->extradata && context->extradata_size > 0)
+		sps.parseSPS(context->extradata, context->extradata_size);
+#endif
 
 #if 0
 	int consumed = -1;

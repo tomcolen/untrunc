@@ -101,8 +101,8 @@ public:
     virtual int64_t contentSize() const { return file_end - file_begin; }
     virtual void    contentResize(size_t newsize);   //can't actually resize!
 
-	virtual uint8_t readUInt8(int64_t offset) { throw "unimplementd"; }
-	virtual int16_t readInt16(int64_t offset) { throw "unimplementd"; }
+    virtual uint8_t readUInt8(int64_t offset) { (void)offset; throw "unimplementd"; }
+    virtual int16_t readInt16(int64_t offset) { (void)offset; throw "unimplementd"; }
 
     virtual int32_t readInt  (int64_t offset);
     virtual int64_t readInt64(int64_t offset);

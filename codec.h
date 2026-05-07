@@ -33,7 +33,7 @@ class Codec {
 public:
 	std::string     name;
 	AVCodecContext *context;
-	AVCodec        *codec;
+	const AVCodec  *codec;
 
 	/* Codec properties */
 	uint32_t pcm_bytes_per_sample = 0; //sample size.

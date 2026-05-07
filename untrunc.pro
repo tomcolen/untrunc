@@ -12,6 +12,10 @@ CONFIG += console
 CONFIG -= -qt app_bundle
 
 QMAKE_CXXFLAGS += -std=c++17
+QMAKE_MACOSX_DEPLOYMENT_TARGET = 15.0
+
+FFMPEG_CFLAGS = $$system(pkg-config --cflags libavcodec libavformat libavutil)
+FFMPEG_LIBS = $$system(pkg-config --libs libavcodec libavformat libavutil)
 
 TEMPLATE = app
 
@@ -51,18 +55,9 @@ HEADERS += \
     avlog.h \
     codecstats.h
 
-INCLUDEPATH += ./libav ./libav/libavcodec
-LIBS += ./libav/libavformat/libavformat.a \
-./libav/libavcodec/libavcodec.a \
-./libav/libavutil/libavutil.a \
-./libav/libavresample/libavresample.a -lbz2
-
-
-#INCLUDEPATH += -I/usr/local/lib
-#LIBS += -L/usr/local/lib -lavformat -lavcodec -lavutil
+QMAKE_CXXFLAGS += $$FFMPEG_CFLAGS
+LIBS += $$FFMPEG_LIBS -lbz2
 DEFINES += _FILE_OFFSET_BITS=64 VERBOSE VERBOSE1
-
-LIBS += -lz
 
 #libbz2-dev e libz-dev for ubuntu.
 

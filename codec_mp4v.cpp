@@ -33,6 +33,7 @@ Match Codec::mp4vMatch(const unsigned char *start, int maxlength) {
 
 	int consumed = -1;
 
+	#if LIBAVCODEC_VERSION_MAJOR < 59
 	{
 		AvLog useAvLog();
 		av_log_set_level(0);
@@ -82,6 +83,9 @@ Match Codec::mp4vMatch(const unsigned char *start, int maxlength) {
 		av_packet_unref(&avp);
 		av_frame_free(&frame); */
 	}
+	#else
+	consumed = 0; // Unknown length with modern FFmpeg public API path.
+	#endif
 
 	if(consumed == maxlength) {
 		Log::debug << "Codec can't determine length of the packet.";

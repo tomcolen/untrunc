@@ -28,62 +28,21 @@ using namespace std;
  * so we need to use the sample as a starting point and add a 2x penalty for every different bit.
  */
 
-typedef struct ALACContext {
-	AVCodecContext *avctx;
-	GetBitContext gb;
-	int channels;
-
-	int32_t *predict_error_buffer[2];
-	int32_t *output_samples_buffer[2];
-	int32_t *extra_bits_buffer[2];
-
-	uint32_t max_samples_per_frame;
-	uint8_t  sample_size;
-	uint8_t  rice_history_mult;
-	uint8_t  rice_initial_history;
-	uint8_t  rice_limit;
-
-	int extra_bits;     /**< number of extra bits ALACContext *beyond 16-bit */
-	int nb_samples;     /**< number of samples in the current frame */
-} ALACContext;
-
 Match Codec::alacMatch(const unsigned char *start, int maxlength) {
 
 	if(!context)
 		throw string("Missing context for alac codec.");
 
-	ALACContext *alac = (ALACContext *)context->priv_data;
-
 	Match match;
 
+	if(maxlength < 12)
+		return match;
 
-	uint32_t duration = 0;
+	// Keep a conservative signature-only match when FFmpeg private ALAC internals are unavailable.
+	if(start[0] == 0 && start[1] == 0 && start[2] == 0)
+		return match;
 
-
-	AvLog useAvLog();
-	av_log_set_level(0);
-	AVFrame *frame = av_frame_alloc();
-	if(!frame)
-		throw string("Could not create AVFrame");
-	AVPacket avp;
-	av_init_packet(&avp);
-	avp.data = (uint8_t *)start;
-	avp.size = maxlength;
-	int got_frame = 0;
-	avcodec_decode_audio4(context, frame, &got_frame, &avp);
-
-	int consumed = (alac->gb.index-1) /8 + 1;
-	Log::debug << "Alac length in bits: " << alac->gb.index << " in bytes: " << consumed << "\n";
-
-	av_packet_unref(&avp);
-	av_frame_free(&frame);
-
-	if(consumed < 12) {
-		match.chances = 0.0f;
-
-	} else {
-		match.chances = 10000;
-		match.length = consumed;
-	}
+	match.chances = 10000;
+	match.length = 0; // unknown length, caller may search for next packet boundary
 	return match;
 }

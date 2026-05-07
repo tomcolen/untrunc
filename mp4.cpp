@@ -221,7 +221,7 @@ void Mp4::open(string filename) {
 	duration  = mvhd->readInt(16);
 
 	{  // Setup AV library.
-		AvLog useAvLog();
+		AvLog useAvLog;
 		// Open video file.
 #ifdef OLD_AVFORMAT_API
 		int error = av_open_input_file(&context, filename.c_str(), NULL, 0, NULL);
@@ -519,7 +519,7 @@ void Mp4::analyze(int analyze_track, bool interactive) {
 
 	for(unsigned int trackId = 0; trackId < tracks.size(); ++trackId) {
 
-		if(analyze_track != -1 && trackId != analyze_track)
+		if(analyze_track != -1 && trackId != static_cast<unsigned int>(analyze_track))
 			continue;
 		Log::info << "\n\nTrack " << trackId << endl;
 		Track &track = tracks[trackId];
@@ -554,7 +554,7 @@ void Mp4::analyze(int analyze_track, bool interactive) {
 			Log::info << "Constant size for samples: " << track.default_size << "\n";
 		} else {
 			Log::info << "Sizes for samples: " << "\n";
-			for(int i = 0; i < 10 && i < track.sample_sizes.size(); i++) {
+			for(size_t i = 0; i < 10 && i < track.sample_sizes.size(); ++i) {
 				Log::info << track.sample_sizes[i] << " ";
 			}
 			Log::info << "\n";
@@ -575,7 +575,6 @@ void Mp4::analyze(int analyze_track, bool interactive) {
 				int64_t maxlength64 = mdat->contentSize() - offset;
 				if(maxlength64 > MaxFrameLength)
 					maxlength64 = MaxFrameLength;
-				int maxlength = static_cast<int>(maxlength64);
 
 				int32_t begin = mdat->readInt(offset);
 				int32_t next  = mdat->readInt(offset + 4);
@@ -667,6 +666,7 @@ void Mp4::analyze(int analyze_track, bool interactive) {
 }
 
 void Mp4::simulate(Mp4::MdatStrategy strategy, int64_t begin) {
+	(void)begin;
 
 	//TODO remove duplicated code with analyze.
 	Log::info << "Simulate:\n";
@@ -692,7 +692,7 @@ void Mp4::simulate(Mp4::MdatStrategy strategy, int64_t begin) {
 
 	std::vector<Match> packets;
 
-	std::string codecs[tracks.size()];
+	std::vector<std::string> codecs(tracks.size());
 
 	for(unsigned int t = 0; t < tracks.size(); ++t) {
 		Track &track = tracks[t];
@@ -941,7 +941,7 @@ int64_t Mp4::findMdat(BufferedAtom *mdat, Mp4::MdatStrategy strategy) {
 	int64_t length = std::min(int64_t(20000000), mdat->file_end - mdat->file_begin);
 	uint8_t *data = mdat->getFragment(0, length);
 	if(strategy == FIRST || strategy == LAST) {
-		for(uint64_t i = 4; i < length-4; i++) {
+		for(int64_t i = 4; i < length-4; ++i) {
 			uint32_t c = readBE<uint32_t>(data + i);
 			if(c != 0x6D646174) //mdat
 				continue;
@@ -961,7 +961,7 @@ int64_t Mp4::findMdat(BufferedAtom *mdat, Mp4::MdatStrategy strategy) {
 
 	} else if(strategy == SEARCH) {
 		//TODO if we have some unique beginnigs, try to spot the first one.
-		for(uint64_t i = 4; i < length-4; i++) {
+		for(int64_t i = 4; i < length-4; ++i) {
 			uint32_t c = readBE<uint32_t>(data + i);
 			if(c == 0) continue;
 
@@ -995,6 +995,7 @@ int64_t Mp4::findMdat(BufferedAtom *mdat, Mp4::MdatStrategy strategy) {
 //if it's less than 8 bytes dont (might be alac?)
 //otherwise we need to search for the actual begin using matches.
 int zeroskip(BufferedAtom *mdat, unsigned char *start, int64_t maxlength) {
+	(void)mdat;
 	int64_t block_size = std::min(int64_t(1<<10), maxlength);
 
 	//skip 4 bytes at a time.
@@ -1060,6 +1061,7 @@ double entropy(uint8_t *data, int size) {
 
 
 bool Mp4::repair(string corrupt_filename, Mp4::MdatStrategy strategy, int64_t mdat_begin, bool skip_zeros, bool drifting) {
+	(void)skip_zeros;
 	Log::info << "Repair: " << corrupt_filename << '\n';
 	BufferedAtom *mdat = NULL;
 	File file;
@@ -1220,7 +1222,7 @@ bool Mp4::repair(string corrupt_filename, Mp4::MdatStrategy strategy, int64_t md
 		}
 
 		//skip RTP:
-		if(begin && 0xff00ffff) { // && readBE<uint16_t>(start);
+		if(begin & 0xff00ffff) { // && readBE<uint16_t>(start);
 			if((mdat->file_begin + offset) == 129770)
 				Log::debug << "RTP test\n";
 			//testing up to
@@ -1306,7 +1308,7 @@ bool Mp4::repair(string corrupt_filename, Mp4::MdatStrategy strategy, int64_t md
 				backtracked++;
 
 				MatchGroup &last = matches.back();
-				if(best.id == tmcd_id)
+				if(static_cast<int>(best.id) == tmcd_id)
 					tracks[best.id].codec.tmcd_seen = false;
 
 				//last packet found in previous group wasn't good.
@@ -1319,7 +1321,7 @@ bool Mp4::repair(string corrupt_filename, Mp4::MdatStrategy strategy, int64_t md
 				}
 				Match &candidate = last.back();
 				if(candidate.chances > 0.0f && candidate.length > 0 ) {
-					if(candidate.id == tmcd_id)
+					if(static_cast<int>(candidate.id) == tmcd_id)
 						tracks[candidate.id].codec.tmcd_seen = true;
 					offset = last.offset + candidate.length;
 					break;
@@ -1355,7 +1357,7 @@ bool Mp4::repair(string corrupt_filename, Mp4::MdatStrategy strategy, int64_t md
 			offset += best.length;
 			//This should only happen with pcm codecs, and here we should search for the beginning of another codec
 		}
-		if(best.id == tmcd_id)
+		if(static_cast<int>(best.id) == tmcd_id)
 			tracks[best.id].codec.tmcd_seen = true; //id in tracks start from 1.
 		matches.push_back(group);
 	}
@@ -1549,7 +1551,7 @@ void Mp4::fixTiming() {
 	double leading_variance = 1e20;
 	bool need_fixing = false;
 	vector<ChunkTime> chunktimes;
-	for(int i = 0; i < tracks.size(); i++) {
+	for(size_t i = 0; i < tracks.size(); ++i) {
 		Track &track = tracks[i];
 		double variance = track.codec.stats.variance;
 		need_fixing |= variance > 0;
@@ -1575,7 +1577,7 @@ void Mp4::fixTiming() {
 		}
 		if((track.type == string("vide") || track.type == string("soun")) &&
 			(track.default_time || variance < leading_variance)) {
-			leading_track = i;
+			leading_track = static_cast<int>(i);
 			leading_variance = variance;
 		}
 	}
@@ -1630,11 +1632,6 @@ void Mp4::fixTiming() {
 				continue;
 
 			track.times.clear();
-
-			double average_time = 0.0; //used when no other indications.
-			for(int i = 0; i < track.times[i]; i++)
-				average_time += track.times[i];
-			average_time /= track.times.size();
 
 			//variable gets before first fixed packet or after?
 			bool before = track.chunks[0].offset < fixed.chunks[0].offset;

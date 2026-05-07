@@ -2,8 +2,19 @@
 #include "log.h"
 #include "avlog.h"
 
+#if defined(__has_include)
+# if __has_include(<libavcodec/mpegaudiodecheader.h>)
+#  define HAVE_PRIVATE_MPEGAUDIO_HEADER 1
+# endif
+#endif
+#ifndef HAVE_PRIVATE_MPEGAUDIO_HEADER
+# define HAVE_PRIVATE_MPEGAUDIO_HEADER 0
+#endif
+
 extern "C" {
+	#if HAVE_PRIVATE_MPEGAUDIO_HEADER
 	#include <libavcodec/mpegaudiodecheader.h>
+	#endif
 }
 using namespace std;
 
@@ -27,6 +38,7 @@ Match Codec::mp4aMatch(const unsigned char *start, int maxlength) {
 	if(!context)
 		return match;
 
+	#if HAVE_PRIVATE_MPEGAUDIO_HEADER
 	if(strcmp(context->codec->name, "mp3") == 0) {
 		MPADecodeHeader *s = (MPADecodeHeader *)context->priv_data;
 		uint32_t header = AV_RB32(start);
@@ -41,6 +53,7 @@ Match Codec::mp4aMatch(const unsigned char *start, int maxlength) {
 		match.chances = 100;
 		return match;
 	}
+	#endif
 
 
 	// XXX Horrible Hack: These values might need to be changed depending on the file. XXX
@@ -55,8 +68,8 @@ Match Codec::mp4aMatch(const unsigned char *start, int maxlength) {
 		return match;
 
 	uint32_t duration = 0;
-
 	int consumed = -1;
+#if LIBAVCODEC_VERSION_MAJOR < 59
 	{
 		AvLog useAvLog();
 		av_log_set_level(0);
@@ -78,8 +91,6 @@ Match Codec::mp4aMatch(const unsigned char *start, int maxlength) {
 			consumed = avcodec_decode_audio4(context, frame, &got_frame, &avp);
 		}
 
-		int frame_size =  *(int *)context->priv_data;
-
 		if(consumed >= 0) {
 			if(frame->nb_samples > 0)
 				duration = frame->nb_samples;
@@ -100,6 +111,14 @@ Match Codec::mp4aMatch(const unsigned char *start, int maxlength) {
 		av_packet_unref(&avp);
 		av_frame_free(&frame);
 	}
+#else
+	// Legacy decode API was removed in modern FFmpeg; keep conservative heuristics.
+	if(begin32 > 1000000)
+		match.chances = std::max(match.chances, 8.0f);
+	match.length = 0;
+	match.duration = 0;
+	return match;
+#endif
 
 	if(consumed == maxlength) {
 		Log::debug << "Codec can't determine length of the packet.";

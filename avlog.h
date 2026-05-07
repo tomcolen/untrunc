@@ -27,7 +27,11 @@ extern "C" {
 #include <libavformat/avformat.h>
 //#include <libavutil/log.h>
 
-# include <config.h>
+#if defined(__has_include)
+# if __has_include(<config.h>)
+#  include <config.h>
+# endif
+#endif
 
 // XXX Horrible Hack: Suppress C99 keywords that are not in C++, like 'restrict' and '_Atomic'! XXX
 #undef  restrict    // Harmless; don't restrict memory access.
@@ -35,11 +39,15 @@ extern "C" {
 #undef  _Atomic     // Atomics are only included in headers, but never actually used in our code.
 #define _Atomic
 // XXX Horrible Hack: There are variables named 'new' and 'class' inside! XXX
-#define new         extern_new
-#define class       extern_class
-#include <libavcodec/h264dec.h>
-#undef class
-#undef new
+#if defined(__has_include)
+# if __has_include(<libavcodec/h264dec.h>)
+#  define new         extern_new
+#  define class       extern_class
+#  include <libavcodec/h264dec.h>
+#  undef class
+#  undef new
+# endif
+#endif
 #undef _Atomic
 #undef restrict
 }
