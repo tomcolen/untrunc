@@ -2,6 +2,7 @@
 
 #include <QMainWindow>
 #include <QThread>
+#include <QCloseEvent>
 #include "worker.h"
 
 class QLineEdit;
@@ -27,6 +28,7 @@ private slots:
     void startRepair();
     void startInfo();
     void startAnalyze();
+    void stopOperation();
     void clearLog();
     void onWorkerFinished(bool success, const QString &message);
     void appendLog(const QString &line);
@@ -50,6 +52,7 @@ private:
     QPushButton  *m_repairBtn;
     QPushButton  *m_infoBtn;
     QPushButton  *m_analyzeBtn;
+    QPushButton  *m_stopBtn;
     QPushButton  *m_clearLogBtn;
 
     // ---- Status ----
@@ -65,7 +68,11 @@ private:
 
     void setupUi();
     void startOperation(WorkerOp op);
+    void forceStopThread();   // terminates thread and waits; safe to call from any state
     void setControlsEnabled(bool enabled);
     WorkerParams buildParams(WorkerOp op) const;
     QString      autoOutputPath(const QString &corruptPath) const;
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 };

@@ -34,10 +34,7 @@ MainWindow::MainWindow(QWidget *parent)
 }
 
 MainWindow::~MainWindow() {
-    if (m_thread && m_thread->isRunning()) {
-        m_thread->quit();
-        m_thread->wait(3000);
-    }
+    forceStopThread();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -147,9 +144,16 @@ void MainWindow::setupUi() {
     m_analyzeBtn->setStyleSheet(btnStyle);
     m_clearLogBtn->setStyleSheet(btnStyle);
 
+    m_stopBtn = new QPushButton("Stop");
+    m_stopBtn->setEnabled(false);
+    m_stopBtn->setStyleSheet(btnStyle +
+        "QPushButton:enabled { background: #c42b1c; color: white; font-weight: bold; }"
+        "QPushButton:enabled:hover { background: #a32012; }");
+
     btnRow->addWidget(m_repairBtn);
     btnRow->addWidget(m_infoBtn);
     btnRow->addWidget(m_analyzeBtn);
+    btnRow->addWidget(m_stopBtn);
     btnRow->addStretch();
     btnRow->addWidget(m_clearLogBtn);
     mainVBox->addLayout(btnRow);
@@ -157,6 +161,7 @@ void MainWindow::setupUi() {
     connect(m_repairBtn,  &QPushButton::clicked, this, &MainWindow::startRepair);
     connect(m_infoBtn,    &QPushButton::clicked, this, &MainWindow::startInfo);
     connect(m_analyzeBtn, &QPushButton::clicked, this, &MainWindow::startAnalyze);
+    connect(m_stopBtn,    &QPushButton::clicked, this, &MainWindow::stopOperation);
     connect(m_clearLogBtn,&QPushButton::clicked, this, &MainWindow::clearLog);
 
     // ── Progress / status ────────────────────────────────────────────────────
@@ -233,6 +238,22 @@ void MainWindow::startAnalyze() {
     startOperation(WorkerOp::Analyze);
 }
 
+void MainWindow::stopOperation() {
+    if (!m_thread || !m_thread->isRunning())
+        return;
+    appendLog("─── Stop requested — terminating worker… ───\n");
+    m_statusLabel->setText("Stopping…");
+    m_statusLabel->setStyleSheet("color: orange; font-style: italic;");
+    m_stopBtn->setEnabled(false);
+    forceStopThread();
+    m_progressBar->setRange(0, 1);
+    m_progressBar->setValue(0);
+    setControlsEnabled(true);
+    m_statusLabel->setText("Stopped.");
+    m_statusLabel->setStyleSheet("color: gray; font-style: italic;");
+    appendLog("─── Stopped. ───\n");
+}
+
 void MainWindow::clearLog() {
     m_logEdit->clear();
 }
@@ -244,6 +265,7 @@ void MainWindow::startOperation(WorkerOp op) {
     }
 
     setControlsEnabled(false);
+    m_stopBtn->setEnabled(true);
     m_progressBar->setRange(0, 0); // indeterminate / pulsing
     m_statusLabel->setText("Working…");
     m_statusLabel->setStyleSheet("color: #0078d4; font-style: italic;");
@@ -260,6 +282,7 @@ void MainWindow::startOperation(WorkerOp op) {
     }
 
     m_thread = new QThread(this);
+    m_thread->setStackSize(16 * 1024 * 1024); // 16 MB — Mp4::save() needs more than the 512 KB default
     m_worker = new RepairWorker; // no parent — will be moved to thread
     m_worker->setParams(params);
     m_worker->moveToThread(m_thread);
@@ -294,10 +317,15 @@ void MainWindow::onWorkerFinished(bool success, const QString &message) {
     m_progressBar->setRange(0, 1);
     m_progressBar->setValue(success ? 1 : 0);
     setControlsEnabled(true);
+    m_stopBtn->setEnabled(false);
 
+    const bool cancelled = (message == "Cancelled.");
     appendLog(QString("─── Finished: %1 ───\n").arg(message));
 
-    if (success) {
+    if (cancelled) {
+        m_statusLabel->setText("Stopped.");
+        m_statusLabel->setStyleSheet("color: gray; font-style: italic;");
+    } else if (success) {
         m_statusLabel->setText("Done: " + message.section('\n', 0, 0));
         m_statusLabel->setStyleSheet("color: green; font-style: italic;");
     } else {
@@ -343,6 +371,41 @@ void MainWindow::setControlsEnabled(bool enabled) {
     m_repairBtn->setEnabled(enabled);
     m_infoBtn->setEnabled(enabled);
     m_analyzeBtn->setEnabled(enabled);
+    // Stop button has the inverse state — managed separately.
+}
+
+void MainWindow::forceStopThread() {
+    if (!m_thread)
+        return;
+    if (m_thread->isRunning()) {
+        // Ask the worker to exit cleanly at its next check point
+        if (m_worker)
+            m_worker->cancel();
+        // Give it a short grace period (500 ms) before forcing termination
+        if (!m_thread->wait(500)) {
+            m_thread->terminate();
+            m_thread->wait();
+        }
+    }
+    // m_worker is parented to the thread / will be deleteLater'd; just null our pointer
+    m_worker = nullptr;
+    m_thread->deleteLater();
+    m_thread = nullptr;
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+    if (m_thread && m_thread->isRunning()) {
+        auto btn = QMessageBox::question(
+            this, "Operation in progress",
+            "A repair/analysis is still running.\nStop it and quit?",
+            QMessageBox::Yes | QMessageBox::No);
+        if (btn != QMessageBox::Yes) {
+            event->ignore();
+            return;
+        }
+        forceStopThread();
+    }
+    event->accept();
 }
 
 WorkerParams MainWindow::buildParams(WorkerOp op) const {

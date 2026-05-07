@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <atomic>
 #include "../mp4.h"
 #include "../log.h"
 
@@ -24,6 +25,7 @@ public:
     explicit RepairWorker(QObject *parent = nullptr);
 
     void setParams(const WorkerParams &p);
+    void cancel();         // thread-safe: sets m_cancelled
 
 public slots:
     void run();
@@ -33,5 +35,6 @@ signals:
     void logLine(const QString &line);
 
 private:
-    WorkerParams m_params;
+    WorkerParams        m_params;
+    std::atomic<bool>   m_cancelled{false};
 };

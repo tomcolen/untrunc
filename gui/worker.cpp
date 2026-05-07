@@ -10,6 +10,11 @@ RepairWorker::RepairWorker(QObject *parent) : QObject(parent) {}
 
 void RepairWorker::setParams(const WorkerParams &p) {
     m_params = p;
+    m_cancelled.store(false);
+}
+
+void RepairWorker::cancel() {
+    m_cancelled.store(true);
 }
 
 void RepairWorker::run() {
@@ -30,6 +35,11 @@ void RepairWorker::run() {
     try {
         Mp4 mp4;
         mp4.open(m_params.okFile.toStdString());
+
+        if (m_cancelled.load()) {
+            resultMsg = "Cancelled.";
+            goto done;
+        }
 
         switch (m_params.operation) {
 
@@ -57,11 +67,12 @@ void RepairWorker::run() {
             );
 
             // If auto strategy failed, try alternates
-            if (!success && m_params.mdatStrategy == Mp4::FIRST) {
+            if (!success && !m_cancelled.load() && m_params.mdatStrategy == Mp4::FIRST) {
                 const std::vector<Mp4::MdatStrategy> strategies = {
                     Mp4::SAME, Mp4::SEARCH, Mp4::LAST
                 };
                 for (auto strategy : strategies) {
+                    if (m_cancelled.load()) break;
                     Log::info << "\nTrying a different approach to locate mdat start..." << std::endl;
                     success = mp4.repair(
                         m_params.corruptFile.toStdString(),
@@ -69,6 +80,11 @@ void RepairWorker::run() {
                     );
                     if (success) break;
                 }
+            }
+
+            if (m_cancelled.load()) {
+                resultMsg = "Cancelled.";
+                goto done;
             }
 
             if (success) {
@@ -89,6 +105,7 @@ void RepairWorker::run() {
         resultMsg = QString("Error: %1").arg(e.what());
     }
 
+done:
     // Flush any buffered output before restoring
     std::cout << std::flush;
     std::cerr << std::flush;
