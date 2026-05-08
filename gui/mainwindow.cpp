@@ -272,30 +272,24 @@ void MainWindow::startOperation(WorkerOp op) {
 
     WorkerParams params = buildParams(op);
 
-    // Clean up any previous worker
-    if (m_thread) {
-        m_thread->quit();
-        m_thread->wait();
-        delete m_thread;
-        m_thread = nullptr;
-        m_worker = nullptr;
-    }
+    // Clean up any previous worker (no-op if already null)
+    forceStopThread();
 
-    m_thread = new QThread(this);
+    // QThread has no parent — we manage its lifetime explicitly in forceStopThread()
+    m_thread = new QThread;
     m_thread->setStackSize(16 * 1024 * 1024); // 16 MB — Mp4::save() needs more than the 512 KB default
-    m_worker = new RepairWorker; // no parent — will be moved to thread
+    m_worker = new RepairWorker;
     m_worker->setParams(params);
     m_worker->moveToThread(m_thread);
 
-    connect(m_thread, &QThread::started,         m_worker, &RepairWorker::run);
-    connect(m_worker, &RepairWorker::logLine,     this,     &MainWindow::appendLog,
+    connect(m_thread, &QThread::started,      m_worker, &RepairWorker::run);
+    connect(m_worker, &RepairWorker::logLine,  this,     &MainWindow::appendLog,
             Qt::QueuedConnection);
-    connect(m_worker, &RepairWorker::finished,    this,     &MainWindow::onWorkerFinished,
+    connect(m_worker, &RepairWorker::finished, this,     &MainWindow::onWorkerFinished,
             Qt::QueuedConnection);
-    // Clean up thread after worker finishes
-    connect(m_worker, &RepairWorker::finished,    m_thread, &QThread::quit,
-            Qt::QueuedConnection);
-    connect(m_thread, &QThread::finished,         m_worker, &QObject::deleteLater);
+    // NOTE: we do NOT connect finished→quit here.
+    // onWorkerFinished calls m_thread->quit() explicitly, avoiding a queued
+    // signal that can fire on an already-deleted QThread object.
 
     QString opName;
     switch (op) {
@@ -314,6 +308,12 @@ void MainWindow::startOperation(WorkerOp op) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 void MainWindow::onWorkerFinished(bool success, const QString &message) {
+    // Tell the thread's event loop to exit now that run() has returned.
+    // Done here (not via a queued signal) so the QThread object is never
+    // accessed after it has been deleted.
+    if (m_thread && m_thread->isRunning())
+        m_thread->quit();
+
     m_progressBar->setRange(0, 1);
     m_progressBar->setValue(success ? 1 : 0);
     setControlsEnabled(true);
@@ -377,19 +377,33 @@ void MainWindow::setControlsEnabled(bool enabled) {
 void MainWindow::forceStopThread() {
     if (!m_thread)
         return;
+
+    // Disconnect the finished→onWorkerFinished signal first so that if the
+    // worker manages to emit finished during/after termination, our slot won't
+    // run against half-destroyed state.
+    if (m_worker)
+        QObject::disconnect(m_worker, &RepairWorker::finished,
+                            this, &MainWindow::onWorkerFinished);
+
     if (m_thread->isRunning()) {
-        // Ask the worker to exit cleanly at its next check point
         if (m_worker)
             m_worker->cancel();
-        // Give it a short grace period (500 ms) before forcing termination
+        m_thread->quit();
         if (!m_thread->wait(500)) {
             m_thread->terminate();
             m_thread->wait();
         }
     }
-    // m_worker is parented to the thread / will be deleteLater'd; just null our pointer
-    m_worker = nullptr;
-    m_thread->deleteLater();
+
+    // Thread is no longer running — safe to delete both objects.
+    // Move worker back to the main thread before deleting so Qt doesn't
+    // complain about cross-thread deletion.
+    if (m_worker) {
+        m_worker->moveToThread(QThread::currentThread());
+        delete m_worker;
+        m_worker = nullptr;
+    }
+    delete m_thread;
     m_thread = nullptr;
 }
 
