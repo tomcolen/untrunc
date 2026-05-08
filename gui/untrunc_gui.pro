@@ -20,7 +20,7 @@ FFMPEG_LIBS   = $$system(pkg-config --libs   libavcodec libavformat libavutil)
 QMAKE_CXXFLAGS += $$FFMPEG_CFLAGS
 LIBS           += $$FFMPEG_LIBS -lbz2
 
-DEFINES += _FILE_OFFSET_BITS=64
+DEFINES += _FILE_OFFSET_BITS=64 NDEBUG
 
 # ── Include paths ────────────────────────────────────────────────────────────
 INCLUDEPATH += .. /usr/local/include

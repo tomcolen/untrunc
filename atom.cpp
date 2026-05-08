@@ -25,6 +25,7 @@
 
 #include <map>
 #include <iostream>
+#include <string>
 
 #include <cstring>      //for: memcpy()
 #include <cassert>
@@ -659,7 +660,11 @@ void BufferedAtom::write(File &output) {
 
 #ifndef NDEBUG
 	off_t end = output.pos();
-	assert(end - begin == length);
+	if (end - begin != length) {
+		throw std::string(std::string("BufferedAtom::write: size mismatch for atom '") +
+		                  name + "': wrote " + std::to_string(end - begin) +
+		                  " bytes but length field says " + std::to_string(length));
+	}
 #endif
 }
 
