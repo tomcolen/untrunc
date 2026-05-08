@@ -1,2 +1,16 @@
 *.o
 untrunc
+
+# qmake/Qt generated files
+.qmake.stash
+/Makefile
+/gui/Makefile
+/gui/moc_*.cpp
+/gui/moc_predefs.h
+/gui/untrunc-gui
+
+# local editor/project files
+/.vscode/
+
+# local crash reports
+/crash_logs/
